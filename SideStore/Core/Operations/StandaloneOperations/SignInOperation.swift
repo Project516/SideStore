@@ -19,6 +19,12 @@ struct SignInResult {
 
 final class SignInOperation: BaseStandaloneOperation<StandaloneOperationContext, SignInResult>, @unchecked Sendable {
     
+    /// "Possible environment mismatch": Apple refused the anisette identity. Its answer for
+    /// a given identity never changes, so only a new one can help.
+    private static let identityRefusedCode = -29004
+    /// Apple accepts roughly one in twelve new identities.
+    private static let maxIdentities = 40
+
     private var appleIDEmailAddress: String?
     private var requiresPostAuthFlow = false
     
@@ -128,7 +134,7 @@ final class SignInOperation: BaseStandaloneOperation<StandaloneOperationContext,
             if self.isCancelled { throw OperationError.cancelled }
             
             do {
-                let (account, session) = try await self.signIn(appleID: appleID, password: password)
+                let (account, session) = try await self.signInWithAcceptedIdentity(appleID: appleID, password: password)
                 self.debugLog("[SignInOperation] authenticationLoop: signIn succeeded.")
                 
                 await handler.handleSignInResult(.success((account, session)))
@@ -142,6 +148,19 @@ final class SignInOperation: BaseStandaloneOperation<StandaloneOperationContext,
         }
     }
     
+    private func signInWithAcceptedIdentity(appleID: String, password: String) async throws -> (ALTAccount, ALTAppleAPISession) {
+        for attempt in 1..<Self.maxIdentities {
+            do {
+                return try await self.signIn(appleID: appleID, password: password)
+            } catch ALTServerError.underlyingError(code: Self.identityRefusedCode, message: _) {
+                if self.isCancelled { throw OperationError.cancelled }
+                self.debugLog("[SignInOperation] Apple refused anisette identity \(attempt)/\(Self.maxIdentities), trying a new one")
+                AnisetteConfigManager.shared.resetIdentity()
+            }
+        }
+        return try await self.signIn(appleID: appleID, password: password)
+    }
+
     private func signIn(appleID: String, password: String) async throws -> (ALTAccount, ALTAppleAPISession) {
         self.appleIDEmailAddress = appleID
         

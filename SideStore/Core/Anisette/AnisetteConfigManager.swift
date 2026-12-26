@@ -71,6 +71,14 @@ public actor AnisetteConfigManager {
         return generated
     }
     
+    /// Forgets the current identity, so the next fetch provisions a new one.
+    /// The ADI blob only works with the identifier it was provisioned for, so both go.
+    public nonisolated func resetIdentity() {
+        anisetteAdiBlob = nil
+        anisetteIdentifier = nil
+        SideSign.AnisetteDataManager.shared.clearCache()
+    }
+    
     private nonisolated var configFileURL: URL {
         let libraryDirectory = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
         return libraryDirectory.appendingPathComponent("anisette-config.json")
